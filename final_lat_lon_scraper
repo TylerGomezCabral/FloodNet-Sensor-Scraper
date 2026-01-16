@@ -1,0 +1,84 @@
+#Imports nessecary libraries
+import requests as rq 
+import pandas as pd
+import json
+
+#Creates function that requests sensor data from API 
+def fetch_station_data():
+    url = "https://api.fieldkit.org/projects/174/stations"
+    print(f"Fetching data from {url}...")
+    try:
+        #Gets raw data from API
+        fn_get = rq.get(url)
+        #Checks for asking errors
+        fn_get.raise_for_status() 
+        #Reformat into parsed json
+        fn_data = fn_get.json()
+    #Error failsafe    
+    except Exception as e:
+        print(f"Error fetching data: {e}")
+        return
+
+    #Creates an empty list to contain scraped data
+    fn_all_rows = []
+    
+    print(f"There are {len(fn_data['stations'])} FloodNet sensors currently") 
+    
+    #Loops through each station to obtain Name and ID
+    for station in fn_data['stations']:
+        #Extracts Desired Info
+        station_name = station.get('name', 'Unknown')
+        station_id = station.get('id', 'Unknown')
+        
+        #Creates two variables to contain longitude and latitude coordinates of each sensor
+        lat = "N/A"
+        lon = "N/A"
+        
+        #Finds the latitude and longitude coordinates for each sensor
+        if station.get('location'):
+            fn_sensor_coords = station['location'].get('precise')
+            if isinstance(fn_sensor_coords, list) and len(fn_sensor_coords) == 2:
+                #The format is [longitude, latitude], so index 0 is Longitude (lon)
+                lon = fn_sensor_coords[0]
+                lat = fn_sensor_coords[1]
+            
+        #Extract Sensors from API
+        #This must be INSIDE the station loop to update for each station
+        modules = station.get('modules', [])
+        
+        if not modules:
+            #If no sensors, still saves the station info, but without sensor-specific fields
+            fn_all_rows.append({
+                "Station Name": station_name,
+                "Station ID": station_id,
+                "Latitude": lat,
+                "Longitude": lon
+            })
+        
+        #Loops through each module. The unit section was removed on account of redundancy
+        for module in modules:
+            sensors = module.get('sensors', [])
+            for sensor in sensors:
+                
+                
+                #Adds rows to empty list
+                fn_all_rows.append({
+                    "Station Name": station_name,
+                    "Station ID": station_id,
+                    "Latitude": lat,
+                    "Longitude": lon
+                })
+
+    #Creates CSV
+    if fn_all_rows:
+        df = pd.DataFrame(fn_all_rows)
+        df_unique = df.drop_duplicates()
+        df_unique.to_csv("fieldkit_data.csv", index=False)
+        print("\nSuccess! Data saved to 'fieldkit_data.csv'")
+        print("Note: Duplicate rows (from multiple sensors on one station) have been removed.")
+        print(df_unique.head()) #Previews the first 5 rows
+    else:
+        print("No data found to save.")
+#Runs code
+if __name__ == "__main__":
+    fetch_station_data()
